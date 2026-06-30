@@ -12,6 +12,15 @@ jobs:
   backend-test:
     name: Backend Test (Java 17)
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 10s
+      mongodb:
+        image: mongo:7
+        ports: ['27017:27017']
+        options: --health-cmd "mongosh --eval 'db.runCommand({ping:1})'" --health-interval 10s
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -23,10 +32,6 @@ jobs:
           java-version: '17'
           cache: 'maven'
 
-      - name: Start Services
-        run: |
-          docker compose up -d redis mongodb
-          sleep 10 # Wait for services to be ready
 
       - name: Run Backend Tests
         run: mvn test -pl sentinel-backend
@@ -37,9 +42,6 @@ jobs:
           name: jacoco-report
           path: sentinel-backend/target/site/jacoco/
 
-      - name: Stop Services
-        if: always()
-        run: docker compose down
 
   frontend-test:
     name: Frontend Test (Node 20)
