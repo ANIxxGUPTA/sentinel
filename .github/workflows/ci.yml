@@ -34,7 +34,8 @@ jobs:
 
 
       - name: Run Backend Tests
-        run: mvn test -pl sentinel-backend
+        working-directory: ./sentinel-backend
+        run: mvn test
 
       - name: Upload Test Coverage Report
         uses: actions/upload-artifact@v4
@@ -84,4 +85,5 @@ jobs:
           cache: 'maven'
 
       - name: Run CLI Tests
-        run: mvn test -pl sentinel-cli
+        working-directory: ./sentinel-cli
+        run: mvn test
