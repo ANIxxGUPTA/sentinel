@@ -1,0 +1,85 @@
+name: Sentinel CD Pipeline
+
+on:
+  workflow_run:
+    workflows: ["Sentinel CI Pipeline"]
+    types:
+      - completed
+    branches:
+      - main
+
+jobs:
+  deploy-backend:
+    name: Deploy Backend to Azure
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Login to Azure Container Registry
+        uses: azure/docker-login@v1
+        with:
+          login-server: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Build and Push Docker Image
+        working-directory: ./sentinel-backend
+        run: |
+          IMAGE_TAG=${{ secrets.ACR_LOGIN_SERVER }}/sentinel-backend:${{ github.sha }}
+          docker build -t $IMAGE_TAG .
+          docker push $IMAGE_TAG
+
+      - name: Login to Azure
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Update Azure Web App Container
+        uses: azure/webapps-deploy@v2
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          images: ${{ secrets.ACR_LOGIN_SERVER }}/sentinel-backend:${{ github.sha }}
+
+      - name: Health Check Polling
+        run: |
+          APP_URL="https://${{ secrets.AZURE_WEBAPP_NAME }}.azurewebsites.net/api/health"
+          echo "Polling $APP_URL for health status..."
+          
+          END_TIME=$((SECONDS + 300)) # 5 minutes
+          while [ $SECONDS -lt $END_TIME ]; do
+            STATUS=$(curl -s $APP_URL | grep -o '"status":"UP"') || true
+            if [ "$STATUS" == '"status":"UP"' ]; then
+              echo "Backend is UP!"
+              exit 0
+            fi
+            echo "Waiting for backend..."
+            sleep 15
+          done
+          
+          echo "Health check failed after 5 minutes."
+          exit 1
+
+  deploy-frontend:
+    name: Deploy Frontend to Vercel
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel Environment Information
+        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+        working-directory: ./sentinel-frontend
+
+      - name: Build Project Artifacts
+        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+        working-directory: ./sentinel-frontend
+
+      - name: Deploy Project Artifacts to Vercel
+        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+        working-directory: ./sentinel-frontend

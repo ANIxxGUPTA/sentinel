@@ -1,0 +1,85 @@
+name: Sentinel CI Pipeline
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-test:
+    name: Backend Test (Java 17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Start Services
+        run: |
+          docker compose up -d redis mongodb
+          sleep 10 # Wait for services to be ready
+
+      - name: Run Backend Tests
+        run: mvn test -pl sentinel-backend
+
+      - name: Upload Test Coverage Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: sentinel-backend/target/site/jacoco/
+
+      - name: Stop Services
+        if: always()
+        run: docker compose down
+
+  frontend-test:
+    name: Frontend Test (Node 20)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: sentinel-frontend/package-lock.json
+
+      - name: Install Dependencies
+        working-directory: ./sentinel-frontend
+        run: npm ci
+
+      - name: Type Check
+        working-directory: ./sentinel-frontend
+        run: npm run type-check
+
+      - name: Lint
+        working-directory: ./sentinel-frontend
+        run: npm run lint
+
+  cli-test:
+    name: CLI Test (Java 17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'maven'
+
+      - name: Run CLI Tests
+        run: mvn test -pl sentinel-cli
